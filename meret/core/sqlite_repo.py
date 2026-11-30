@@ -134,10 +134,20 @@ class SQLiteRepository(AbstractRepository):
 
     # ---------- connection ----------
     def _connect(self) -> sqlite3.Connection:
+        """A fresh connection per operation.
+
+        `journal_mode` is deliberately not set here. It is a persistent, database-level
+        setting, so setting it once in _init_tables() is enough - and repeating it on
+        every connection means every worker thread asks for an exclusive lock on a
+        database that other threads are reading. That is the one write-ish pragma in the
+        hot path, and the GUI runs this path from a thread pool.
+
+        What does have to hold per connection is all here: the row factory, foreign keys,
+        the durability trade and the busy timeout.
+        """
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
-        conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA synchronous = NORMAL")
         conn.execute("PRAGMA busy_timeout = 5000")  # Wait up to 5 seconds
         return conn
@@ -158,8 +168,15 @@ class SQLiteRepository(AbstractRepository):
             conn.close()
 
     def _init_tables(self) -> None:
+        """Create the schema, migrate, and set the database-level pragmas once.
+
+        WAL belongs here and not in _connect: it is stored in the database file, it
+        survives the connection that asked for it, and asking again from a pool thread
+        is an exclusive-lock request for a setting that is already on.
+        """
         schema = SCHEMA_PATH.read_text(encoding="utf-8")
         with self._session() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             for stmt in _iter_statements(schema):
                 try:
                     conn.execute(stmt)
