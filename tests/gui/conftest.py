@@ -15,6 +15,12 @@ import pytest
 # Must be set before Qt is imported for the first time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# The same media backend on every platform. macOS is the only leg that defaults to the
+# native AVFoundation one, so without this pin a red macOS run has two possible causes -
+# a lifetime bug and a backend bug - and no way to tell them apart. The FFmpeg plugin
+# ships inside the PySide6 wheels on all three platforms.
+os.environ.setdefault("QT_MEDIA_BACKEND", "ffmpeg")
+
 # Qt's FFmpeg backend prints its version, its codecs and every misdetection on stderr;
 # a suite run has no use for any of it. Warnings and errors still come through.
 os.environ.setdefault(
@@ -237,3 +243,38 @@ if not HAS_PYTEST_QT:  # pragma: no cover - only when pytest-qt is absent
 def gui_app(qapp: object) -> object:
     """Alias so both fixture names work regardless of pytest-qt presence."""
     return qapp
+
+
+@pytest.fixture(autouse=True)
+def no_task_outlives_its_window(monkeypatch) -> Iterator[None]:
+    """Shut every task pool down before the widget that owns it is destroyed.
+
+    `TaskRunner.shutdown()` says what it is for: "no task outlives the window it paints
+    into". Nothing was calling it in the suite, because qtbot deletes the window at
+    teardown and destruction does not deliver closeEvent - so a task still in flight sat
+    in the module-level _INFLIGHT, its queued result landed during the *next* test's
+    pump(), and the receiver's C++ side was already gone. The fault then happens inside
+    QEventLoop::exec() on the GUI thread, with no Python frame to name, which is exactly
+    the shape of the macOS crash.
+
+    Central on purpose: six test modules build their own MainWindow, and a fix in one
+    fixture would leave the other five open.
+    """
+    from meret.gui import workers
+
+    runners: list = []
+    original = workers.TaskRunner.__init__
+
+    def tracked(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        runners.append(self)
+
+    monkeypatch.setattr(workers.TaskRunner, "__init__", tracked)
+    yield
+
+    for runner in runners:
+        try:
+            runner.shutdown(2000)
+        except RuntimeError:
+            # The C++ side is already gone: there is nothing left to stop
+            continue

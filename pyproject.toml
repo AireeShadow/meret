@@ -141,6 +141,10 @@ testpaths = ["tests"]
 addopts = "-q"
 pythonpath = ["."]
 asyncio_mode = "auto"
+# The plugin warns on every run without it, and the warning lands in the middle of the CI
+# log where a real one would be missed. `function` is the scope it will default to, so
+# pinning it now is what keeps the suite quiet and the future default harmless.
+asyncio_default_fixture_loop_scope = "function"
 
 markers = [
     "integration: marks tests as integration tests (slow)",

@@ -7,6 +7,35 @@ Two rules: one file, one line per patch release unless the change needs explaini
 The repository has no git tags, so older entries are kept as a plain version log
 rather than as comparison links.
 
+## \[0.10.4\] — 2026-11-16
+
+### Changed
+
+- **`asyncio_default_fixture_loop_scope` is pinned in the pytest config.** 0.8.4 recorded
+  this as done, and the plugin was still warning on every run — which means the key never
+  reached the file. A deprecation warning that fires on every single run is worse than no
+  warning at all: it sits in the middle of the CI log exactly where a real one would be
+  missed.
+- **The GUI suite pins `QT_MEDIA_BACKEND=ffmpeg`.** macOS is the only leg that defaults to
+  the native AVFoundation backend, so a red macOS run had two possible causes — a lifetime
+  bug and a backend bug — and no way to tell them apart. The FFmpeg plugin ships inside the
+  PySide6 wheels on all three platforms, so the suite now exercises one backend everywhere.
+  This is a decision, not a workaround: the tests do not cover AVFoundation, and a playback
+  problem on macOS is a bug to be found separately rather than masked by a flaky suite.
+
+### Fixed
+
+- **A task pool could outlive the window that owned it, and that crashed the process on
+  macOS.** `TaskRunner.shutdown()` exists for exactly this — "no task outlives the window it
+  paints into" — but it was reached from `closeEvent`, and `qtbot` *deletes* the window at
+  teardown instead of closing it, so it never ran. A task still in flight then sat in the
+  module-level `_INFLIGHT`, its queued result landed during the next test's `pump()`, and
+  the receiver's C++ side was already gone: a fault inside `QEventLoop::exec()` on the GUI
+  thread, with no Python frame to name and nothing in the traceback to point at. Windows and
+  Linux passed on scheduling luck, not on correctness. An autouse fixture now shuts every
+  runner down before the widget is destroyed — central on purpose, because six test modules
+  build their own window and a fix in one fixture would have left the other five open.
+
 ## \[0.10.3\] — 2026-11-16
 
 ### Added
