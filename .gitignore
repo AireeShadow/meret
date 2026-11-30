@@ -166,3 +166,14 @@ cython_debug/
 *.db-shm
 *.db-wal
 test.txt
+
+
+# Model weights. Never in the repository: a checkpoint is tens or hundreds of megabytes,
+# it does not diff, and its license is not meret's. models/ keeps its README so the folder
+# survives a clone; everything else in it is a download or a training run.
+models/*
+!models/README.md
+*.pt
+*.pth
+*.onnx
+*.engine

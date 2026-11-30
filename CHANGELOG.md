@@ -7,6 +7,37 @@ Two rules: one file, one line per patch release unless the change needs explaini
 The repository has no git tags, so older entries are kept as a plain version log
 rather than as comparison links.
 
+## \[0.10.3\] — 2026-11-16
+
+### Added
+
+- **`models/`, a home for checkpoints, holding a README and nothing else.** Git keeps a
+  directory only while something in it is tracked, so an empty folder does not survive a
+  clone. A `.gitkeep` would have satisfied git and told a reader nothing; the README says
+  what goes there, how `[detector] model` points at it, which formats the backend accepts,
+  why a bare name such as `yolo26n.pt` is not a path, and why renaming a file invalidates
+  the library's cache.
+- **`.gitignore` closes weights everywhere, not just in `models/`.** `models/*` with one
+  exception for its README, plus `*.pt`, `*.pth`, `*.onnx` and `*.engine` at any depth. A
+  checkpoint put in the repository root by habit would otherwise be committed — and it is
+  the one kind of file that is both enormous and undiffable.
+
+### Changed
+
+- **`docs/autotag.md` covers both passes now.** It opened with "a rule is a condition over
+  already indexed metadata", which was true of one pass out of two, and it described no
+  `detect.*` fact at all. It starts from the rule language both passes share, then
+  describes the AI pass: the three keys per label, the cache record (`model`, `mtime`,
+  `spec`) and why a detector that cannot answer writes no block at all.
+- **A `Groups` section, because `1`/`0` is not guessable.** The five group facts, the
+  reason the flags are integers and not booleans (the numeric operators reject a bool as
+  "not a number", so `gte 1` on a real bool would never match), and why the threshold
+  belongs to the group rather than to `[detector]`. The worked example is the one the
+  feature was asked for: one model fires and only its tag appears, several fire and one
+  summary tag appears on top of them.
+- `docs/autotag.md` no longer implies that the two roots are the same thing: `autotag.root`
+  files what a file says about itself, `aitag.root` files what a model saw in it.
+
 ## \[0.10.2\] — 2026-11-16
 
 ### Added
