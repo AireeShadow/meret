@@ -19,6 +19,7 @@ TOOLBAR: tuple = (
     "tag",
     "untag",
     "autotag",
+    "aitag",
     "delete",
     None,
     "sort_files",

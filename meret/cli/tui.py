@@ -335,6 +335,7 @@ class CommandPalette(ModalScreen[str]):
             ("tag", _("Tag selected file")),
             ("untag", _("Remove tag from file")),
             ("autotag", _("Tag files from their metadata")),
+            ("aitag", _("Tag files with a detector")),
             ("init", _("Initialize new database")),
             ("config", _("Edit configuration")),
             ("stats", _("Show database statistics")),
@@ -446,6 +447,7 @@ class MeretApp(App):
         Binding("s", "scan", _("Scan")),
         Binding("t", "tag", _("Tag")),
         Binding("a", "autotag", _("Auto-tag")),
+        Binding("A", "aitag", _("AI tag")),
         Binding("r", "refresh", _("Refresh")),
         Binding("c", "config", _("Config")),
         Binding("d", "delete", _("Delete tag")),
@@ -585,6 +587,7 @@ class MeretApp(App):
             "search": self.action_search,
             "tag": self.action_tag,
             "autotag": self.action_autotag,
+            "aitag": self.action_aitag,
             "init": self.action_init_db,
             "config": self.action_config,
             "stats": self.action_stats,
@@ -631,6 +634,34 @@ class MeretApp(App):
         if result.returncode != 0:
             logger.warning("autotag: exit %s: %s", result.returncode, output)
             self.notify(output or _("Auto-tagging failed"), severity="error")
+            return
+
+        self.virt_tree._load_tree()
+        lines = output.splitlines()
+        self.notify(lines[-1] if lines else _("Tagging complete!"))
+
+    def action_aitag(self):
+        """Tag the library by what a detector finds, not by what the metadata says.
+
+        Shells out to `meret aitag` for the same reason scan and autotag do: the policy
+        lives in a rules file and the CLI owns it, so the TUI only decides when. A
+        separate action from autotag on purpose - this one needs `ultralytics` and
+        weights on disk, and a missing package has to arrive as the CLI's own sentence
+        rather than as a traceback inside the panel.
+
+        The last line of the CLI's output is the one worth reading - "Tagged: 12 files,
+        30 tags" - so it becomes the notification instead of a generic "done".
+        """
+        self.notify(_("Detecting..."))
+        result = self._run(
+            ["meret", "aitag", "--db", str(self.db_path)],
+            capture_output=True,
+            text=True,
+        )
+        output = (result.stdout or "").strip() or (result.stderr or "").strip()
+        if result.returncode != 0:
+            logger.warning("aitag: exit %s: %s", result.returncode, output)
+            self.notify(output or _("AI tagging failed"), severity="error")
             return
 
         self.virt_tree._load_tree()
@@ -895,6 +926,7 @@ class MeretApp(App):
         s              {_("Scan selected directory")}
         t              {_("Tag selected file")}
         a              {_("Tag files from their metadata")}
+        A              {_("Tag files with a detector")}
         d              {_("Delete tag (virtual panel)")}
         r              {_("Refresh")}
         m / U          {_("Mount")} / {_("unmount")}

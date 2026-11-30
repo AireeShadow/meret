@@ -72,6 +72,7 @@ class CommandsMixin(WindowBase):
             "tag": self._tag_selected,
             "untag": self._untag_selected,
             "autotag": self._autotag,
+            "aitag": self._aitag,
             "delete": self._delete_tag,
             "sort_files": self._sort,
             "init_db": self._init_db,
@@ -177,6 +178,77 @@ class CommandsMixin(WindowBase):
         def failed(error: Exception) -> None:
             dialog.finish()
             logger.warning("autotag failed: %s", error)
+            self._say(_("Error: {error}").format(error=error))
+            self._version = None
+            self._poll.start()
+
+        self._tasks.run(
+            tagger.run,
+            on_done=done,
+            on_failed=failed,
+            args=(self._repo,),
+            kwargs={"progress": report, "should_stop": stop.is_set},
+            sticky=True,
+        )
+
+    def _aitag(self) -> None:
+        """Run the detector over the whole library, with the same progress window.
+
+        The two failures are caught separately on purpose. `ImportError` is a machine
+        without the extra; `ValueError` is a rules file with no `[detector]` section.
+        One message for both would send a user to install a package that is already
+        there, and the actual problem is a missing table in a file.
+
+        Cancel is a `threading.Event` owned here and asked by the tagger before each
+        file, so the library is left with every processed file fully tagged and its
+        detection block complete.
+        """
+        from meret.core.aitag import AiTagger
+
+        try:
+            tagger = AiTagger.from_config()
+        except ImportError as error:
+            logger.warning("aitag unavailable: %s", error)
+            self._say(_("The AI tagger needs ultralytics: {error}").format(error=error))
+            return
+        except ValueError as error:
+            logger.warning("aitag misconfigured: %s", error)
+            self._say(_("No [detector] section in the AI rules file"))
+            return
+
+        if not tagger.rules.rules:
+            self._say(_("No AI tagging rules: set aitag.rules_file or pass --rules on the CLI"))
+            return
+
+        self._poll.stop()
+        dialog = ProgressDialog(_("Detecting objects"), self)
+        stop = threading.Event()
+        dialog.cancelled.connect(stop.set)
+        dialog.show()
+
+        def report(done: int, total: int) -> None:
+            """Pool thread: hand the step to the GUI thread through the signal."""
+            dialog.report("", done, total)
+
+        def done(stats: dict) -> None:
+            dialog.finish()
+            if stats.get("interrupted"):
+                self._say(_("AI tagging cancelled"))
+            else:
+                self._say(
+                    _("Tagged: {files} files, {tags} tags").format(
+                        files=stats["changed"], tags=stats["tags"]
+                    )
+                )
+            # the run itself was the change: re-baseline, so the first poll after it
+            # does not refresh a second time on data the refresh below already read
+            self._version = None
+            self._refresh()
+            self._poll.start()
+
+        def failed(error: Exception) -> None:
+            dialog.finish()
+            logger.warning("aitag failed: %s", error)
             self._say(_("Error: {error}").format(error=error))
             self._version = None
             self._poll.start()

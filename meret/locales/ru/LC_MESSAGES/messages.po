@@ -1014,3 +1014,29 @@ msgstr "Корневой тег ИИ"
 
 msgid "AI rules file"
 msgstr "Файл правил ИИ"
+
+# AI tagging in the front-ends (meret/cli/tui.py, meret/gui)
+
+msgid "Tag files with a detector"
+msgstr "Протеггировать файлы детектором"
+
+msgid "AI tag"
+msgstr "ИИ-тег"
+
+msgid "Detecting..."
+msgstr "Распознаю..."
+
+msgid "Detecting objects"
+msgstr "Распознаю объекты"
+
+msgid "AI tagging cancelled"
+msgstr "ИИ-теггинг отменён"
+
+msgid "AI tagging failed"
+msgstr "ИИ-теггинг не удался"
+
+msgid "No AI tagging rules: set aitag.rules_file or pass --rules on the CLI"
+msgstr "Нет правил ИИ-теггинга: задай aitag.rules_file или передай --rules в CLI"
+
+msgid "No [detector] section in the AI rules file"
+msgstr "В файле правил ИИ нет секции [detector]"

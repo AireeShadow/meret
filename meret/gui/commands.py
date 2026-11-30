@@ -32,6 +32,7 @@ SHORTCUTS: dict[str, str] = {
     "tag": "Ctrl+T",
     "untag": "Ctrl+Shift+T",
     "autotag": "Ctrl+Shift+A",
+    "aitag": "Ctrl+Shift+I",
     "delete": "Ctrl+D",
     "sort_files": "Alt+S",
     "init_db": "Ctrl+I",
@@ -53,6 +54,10 @@ def command_table() -> list[tuple[str, str]]:
     Minus home / up / select_drive / open_file: the real-FS panel is one tree from
     the filesystem top, and a file opens on a double click, so the GUI has nothing
     left to navigate to and nothing left to hand over to the system.
+
+    `autotag` and `aitag` are two rows, not one with a mode: the descriptions say what
+    each one reads, and a user who has no model runtime has to be able to tell from the
+    palette which row needs one.
     """
     return [
         ("refresh", _("Refresh")),
@@ -61,6 +66,7 @@ def command_table() -> list[tuple[str, str]]:
         ("tag", _("Tag selected file")),
         ("untag", _("Remove tag from file")),
         ("autotag", _("Tag files from their metadata")),
+        ("aitag", _("Tag files with a detector")),
         ("delete", _("Delete tag")),
         ("sort_files", _("Cycle sort: name / size / date")),
         ("init_db", _("Initialize new database")),
@@ -99,7 +105,7 @@ def menu_table() -> list[tuple[str, tuple[str | None, ...]]]:
                 "quit",
             ),
         ),
-        (_("Edit"), ("tag", "untag", "autotag", "delete")),
+        (_("Edit"), ("tag", "untag", "autotag", "aitag", "delete")),
         (_("View"), ("sort_files", "stats", "tree", "prune")),
         (_("Help"), ("command_palette", "help")),
     ]

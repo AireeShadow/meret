@@ -7,6 +7,88 @@ Two rules: one file, one line per patch release unless the change needs explaini
 The repository has no git tags, so older entries are kept as a plain version log
 rather than as comparison links.
 
+## \[0.10.1\] — 2026-11-16
+
+### Added
+
+- **AI auto-tagging, as a second pass that never runs by itself.** `meret aitag` asks a
+  detector what is in a picture and tags what it finds; `meret autotag` is untouched and
+  still reads nothing but metadata. Two commands, two config sections, two rule files and
+  two roots — `metadata/` for what a file says about itself, `ai/` for what a model saw in
+  it — because a machine without a model runtime must not pay for the other pass's
+  dependencies, and `scan --autotag` must never start downloading weights.
+- **`meret/core/detectors/`: the abstract half.** `Detection` and the `Detector` protocol,
+  a registry by name (`register`, `create_detector`, `known_backends`) and the `[detector]`
+  table of a rules file (`DetectorPolicy`, `load_policy`). A built-in backend is imported on
+  first use, so `core` stays importable without torch.
+- **The YOLO backend** — one Ultralytics checkpoint, loaded lazily and reused for a whole
+  pass, with the class names taken from the checkpoint rather than from the config: a custom
+  `best.pt` needs no code at all. `importlib.util.find_spec` runs in the constructor, so a
+  missing extra fails before the first file instead of in the middle of a run.
+- **Detections are metadata, not a new table.** `facts()` writes flat keys under `detect`,
+  and the fact builder already flattens one level of a nested dict — so `detect.cat` is an
+  ordinary fact and the rule engine needed no knowledge of models at all. Three keys per
+  label, because they answer three questions: `detect.cat` is the best confidence,
+  `detect.cat.count` is how many, `detect.classes` is every label as one comma-separated
+  string for `contains`.
+- **The stored block is the whole cache.** `model` says who answered, `mtime` says about
+  which version of the file. A changed file or a changed checkpoint re-runs the detector;
+  anything else is skipped, and `--force` overrides. Inference is the most expensive thing
+  meret does, and re-running it over an unchanged library is minutes of GPU for the answer
+  already on disk.
+- **`AiTagger` composes `AutoTagger` instead of copying it.** The rule engine is pure —
+  rules plus facts give tags — so the AI pass holds one and injects the detection block
+  before planning. Operators, tag templates, root prefixing, dedupe, `--dry-run`, the
+  progress total and `should_stop` are the same lines, and the two passes cannot drift apart.
+- **`meret/core/rules/ai.toml`**, the shipped AI policy: a `[detector]` section and five
+  rules (people, crowd, cat, dog, car). Used only when nothing else is configured, and never
+  read by the metadata pass.
+- `meret aitag [--rules] [--root] [--force] [--dry-run] [--only-untagged] [--limit]`, with
+  `pip install 'meret[ai]'` as the answer to a missing runtime and a separate message for a
+  rules file that has no `[detector]` table.
+- **Both front-ends.** The window gets a toolbar button, an Edit-menu entry, a palette row
+  and `Ctrl+Shift+I`; the TUI gets `A`, a palette row and a help line, and shells out to
+  `meret aitag` the way `scan` does. Both run with a progress window and a Cancel button,
+  and both catch the two failures apart: no runtime is one sentence, no `[detector]` section
+  is another.
+- **The settings dialog has an AI group**: enabled, only-untagged, the tag root and the rules
+  file. A field that only one pass reads must not look like something both honour.
+- `tests/test_aitag.py`, built around a `FakeDetector` that has never seen a photograph: if
+  the whole path to a tag works with it, the abstraction is real rather than a word.
+- `aitag.svg`, vendored from Lucide's `scan-eye` — a detector looks at the picture and
+  reports, which is not what the `tags` glyph already means.
+
+### Changed
+
+- **`Detector.detect` returns `list[Detection] | None`.** An empty list is an answer: the
+  model looked and found nothing, and that answer is worth caching. `None` is the absence of
+  an answer — an unreadable file, a decoder that gave up, a GPU out of memory. The two must
+  not be confused, because only one of them is worth asking again.
+- `ultralytics` is an extra (`ai`), never a dependency, and mypy treats it as a module
+  without stubs. The `[tool.setuptools.package-data]` section is gone: the build backend is
+  hatchling and never read it, and a dead setting beside a live one is where the next file
+  gets put and then wondered about.
+- `tests/test_tui.py` derives the action name from the palette command instead of listing
+  the mapping a third time. The one real exception, `init` → `action_init_db`, is written
+  out; every other command needs no edit in that test.
+
+### Fixed
+
+- **A file the detector could not read was cached as "nothing found".** Both cases used to
+  be an empty list, so a broken frame got an empty block in its metadata and was never asked
+  about again. The block is written only when there is an answer, so the next run asks again.
+- **Metadata is saved before the tags are added.** A repository that writes the whole file
+  row would otherwise carry the just-added tags away with it; the order is asserted by a
+  test now, not by a comment.
+- The settings dialog and both locale catalogs cover the new fields and the new strings —
+  `test_every_config_field_has_a_widget` and the catalog checks are what found them missing.
+
+### Removed
+
+- `meret/core/detectors/pass.py`. A separate walk over the library for detections without
+  tags was a second pass over the database and a second progress bar for no gain: the block
+  and the tags are computed for the same file, in the same iteration.
+
 ## \[0.10.0\] - 2026-11-26
 
 ### Added

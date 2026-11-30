@@ -548,28 +548,23 @@ def test_every_binding_has_an_action():
 
 
 def test_every_palette_command_dispatches(monkeypatch):
-    """Each palette entry reaches a real action (untag is the one not built yet)."""
+    """Each palette entry reaches a real action (untag is the one not built yet).
+
+    The action name is derived, not listed. A local copy of the mapping meant every new
+    palette entry needed an edit here too, and a missing row failed as a KeyError from
+    the test rather than as the real problem. One rule plus the one alias the project
+    actually has: `init` spells `action_init_db`.
+    """
     app = MeretApp(Path("."))
     called = []
+    aliases = {"init": "action_init_db"}
+
     for cmd, _ in CommandPalette().commands:
         if cmd == "untag":
             continue
         app.notify = lambda msg, **kw: called.append(("notify", msg))
         before = len(called)
-        names = {
-            "scan": "action_scan",
-            "autotag": "action_autotag",
-            "search": "action_search",
-            "tag": "action_tag",
-            "init": "action_init_db",
-            "config": "action_config",
-            "stats": "action_stats",
-            "tree": "action_tree",
-            "prune": "action_prune",
-            "mount": "action_mount",
-            "umount": "action_umount",
-        }
-        monkeypatch.setattr(app, names[cmd], lambda c=cmd: called.append(c))
+        monkeypatch.setattr(app, aliases.get(cmd, f"action_{cmd}"), lambda c=cmd: called.append(c))
         app.run_command(cmd)
         assert called[before:] == [cmd]
 

@@ -34,6 +34,8 @@ GLYPHS: dict[str, tuple[str, ...]] = {
     "tag": ("tag",),
     "untag": ("tag-off", "tag-x", "tags"),
     "autotag": ("tags", "sparkles", "wand-sparkles"),
+    # a detector looks at the picture and reports: an eye in a scan frame, not a tag
+    "aitag": ("scan-eye", "eye", "brain"),
     "delete": ("trash-2", "trash"),
     "sort_files": ("arrow-up-down",),
     "init_db": ("database",),
