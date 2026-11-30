@@ -38,6 +38,23 @@ class Detection(BaseModel):
     box: tuple[float, float, float, float] | None = None
 
 
+class DetectionGroup(BaseModel):
+    """A named set of labels, counted together.
+
+    The rule language can already say "this label fired". A group is what lets it say
+    "two of these three fired" without writing every combination out — and that is the
+    whole boolean layer: `count`, `any`, `all`, `only`, plus the labels that fired as one
+    comma-separated string.
+
+    `threshold` is per group on purpose. A face is recognisable at 0.5 and a cropped one
+    at 0.3; one number for the whole file would force the loosest of them everywhere.
+    """
+
+    name: str = Field(min_length=1)
+    labels: list[str] = Field(min_length=1)
+    threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
 @runtime_checkable
 class Detector(Protocol):
     """A named source of detections.
@@ -98,6 +115,7 @@ def facts(
     detections: Iterable[Detection],
     model: str = "",
     stamp: object = None,
+    groups: Iterable[DetectionGroup] = (),
 ) -> dict[str, object]:
     """Detections as flat metadata keys, ready for the fact builder to flatten.
 
@@ -107,9 +125,13 @@ def facts(
     - `cat.count`   how many — "one cat" and "a crowd of cats" are different tags
     - `classes`     the labels as one comma-separated string, so `contains` works
 
-    Count and confidence stay apart on purpose: a rule that wants "at least one
-    confident cat" writes one condition, not a loop over boxes. `model` and `mtime`
-    are the staleness record: they say who answered and about which version of the file.
+    And four keys per group, which is where the boolean logic lives: `count` is how many
+    of the group's labels cleared the group's threshold, `any` and `all` are the two ends
+    of that scale, `only` is exactly one, and `labels` is what fired. Flags are 1/0 and
+    not True/False: the numeric operators reject a bool as "not a number", so `gte 1` on
+    a real bool would never match.
+
+    `spec` is the fingerprint of the group definitions — see `groups_signature`.
     """
     best: dict[str, float] = {}
     counts: dict[str, int] = {}
@@ -125,4 +147,34 @@ def facts(
         out[label] = round(best[label], 3)
         out[f"{label}.count"] = counts[label]
     out["classes"] = ",".join(sorted(counts))
+
+    folded = {label.casefold(): confidence for label, confidence in best.items()}
+    group_list = list(groups)
+    out["spec"] = groups_signature(group_list)
+    for group in group_list:
+        prefix = f"group.{group.name}"
+        fired = sorted(
+            label for label in group.labels if folded.get(label.casefold(), 0.0) >= group.threshold
+        )
+        out[f"{prefix}.count"] = len(fired)
+        out[f"{prefix}.any"] = 1 if fired else 0
+        out[f"{prefix}.all"] = 1 if len(fired) == len(group.labels) else 0
+        out[f"{prefix}.only"] = 1 if len(fired) == 1 else 0
+        out[f"{prefix}.labels"] = ",".join(fired)
+
     return out
+
+
+def groups_signature(groups: Iterable[DetectionGroup]) -> str:
+    """A stable one-line fingerprint of the group definitions.
+
+    Groups are configuration, so editing one changes what a stored block means: `count`
+    for a group of two labels is a different number from `count` for a group of three.
+    Without this in the block, a cached file would keep answering the question the old
+    group asked, and the fix would look like "--force again".
+    """
+    parts: list[str] = []
+    for group in sorted(groups, key=lambda item: item.name.casefold()):
+        labels = ",".join(sorted(label.casefold() for label in group.labels))
+        parts.append(f"{group.name.casefold()}:{group.threshold}:{labels}")
+    return ";".join(parts)

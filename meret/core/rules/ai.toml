@@ -15,6 +15,27 @@ confidence = 0.3
 imgsz = 640
 # device = "cuda:0"
 
+# Labels counted together. `count` is how many of them cleared the threshold, `any` and
+# `all` are the two ends of that scale, `only` is exactly one. That is the whole boolean
+# layer, and it is enough for "one subject" versus "a group shot" without writing every
+# combination of labels out by hand.
+#
+# The names here are the model's own; a custom checkpoint with three classes of your own
+# needs nothing but this table.
+
+[[groups]]
+name = "animals"
+labels = ["cat", "dog", "bird"]
+threshold = 0.5
+
+[[rules]]
+tag = "animals/mixed"
+
+[[rules.conditions]]
+field = "detect.group.animals.count"
+op = "gte"
+value = 2
+
 [[rules]]
 tag = "people"
 

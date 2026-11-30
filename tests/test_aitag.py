@@ -12,6 +12,7 @@ from meret.core.autotag import AutoTagRule, build_facts, load_rules
 from meret.core.detectors.base import (
     DETECT_KEY,
     Detection,
+    DetectionGroup,
     create_detector,
     facts,
     known_backends,
@@ -414,3 +415,130 @@ def test_the_shipped_ai_rules_parse_and_fire():
     _detected, planned = AiTagger(detector, rules, root="ai").plan(make_entry())
 
     assert ("ai/people", None) in planned
+
+
+# ---------- groups: boolean logic over several labels ----------
+
+
+def body_group(threshold: float = 0.5) -> DetectionGroup:
+    """The three labels of the example, counted together."""
+    return DetectionGroup(name="body", labels=["face", "breasts", "pussy"], threshold=threshold)
+
+
+def fired(*labels, confidence=0.9):
+    return [Detection(label=label, confidence=confidence) for label in labels]
+
+
+def test_a_group_counts_how_many_of_its_labels_fired():
+    block = facts(fired("face"), groups=[body_group()])
+
+    assert block["group.body.count"] == 1
+    assert block["group.body.only"] == 1
+    assert block["group.body.any"] == 1
+    assert block["group.body.all"] == 0
+    assert block["group.body.labels"] == "face"
+
+
+def test_a_group_all_flag_needs_every_label():
+    block = facts(fired("face", "breasts", "pussy"), groups=[body_group()])
+
+    assert block["group.body.count"] == 3
+    assert block["group.body.all"] == 1
+    assert block["group.body.only"] == 0
+
+
+def test_a_group_threshold_belongs_to_the_group():
+    """The same 0.4 detection: below one group's line, above another's."""
+    detection = [Detection(label="face", confidence=0.4)]
+
+    assert facts(detection, groups=[body_group(0.5)])["group.body.count"] == 0
+    assert facts(detection, groups=[body_group(0.3)])["group.body.count"] == 1
+
+
+def test_group_facts_reach_the_rule_engine_as_ordinary_facts():
+    entry = make_entry(
+        metadata={
+            "width": 4032,
+            "height": 3024,
+            "modified_at": STAMP,
+            DETECT_KEY: facts(fired("face", "breasts"), groups=[body_group()]),
+        }
+    )
+
+    view = build_facts(entry)
+
+    assert view["detect.group.body.count"] == 2
+    assert view["detect.group.body.labels"] == "breasts,face"
+
+
+def test_one_model_fires_one_tag_and_several_fire_an_extra_one():
+    """The whole request: only the tag of what was found, plus a tag for the combination."""
+    rules = [
+        make_rule("face", field="detect.face"),
+        make_rule("breasts", field="detect.breasts"),
+        make_rule("full_view", field="detect.group.body.count", value=2),
+    ]
+
+    single = AiTagger(FakeDetector(fired("face")), rules, root="ai", groups=[body_group()])
+    assert single.plan(make_entry())[1] == [("ai/face", None)]
+
+    several = AiTagger(
+        FakeDetector(fired("face", "breasts", "pussy")), rules, root="ai", groups=[body_group()]
+    )
+    assert several.plan(make_entry())[1] == [
+        ("ai/face", None),
+        ("ai/breasts", None),
+        ("ai/full_view", None),
+    ]
+
+
+def test_exactly_one_uses_the_only_flag():
+    rules = [make_rule("single_subject", field="detect.group.body.only", value=1)]
+
+    one = AiTagger(FakeDetector(fired("face")), rules, root="ai", groups=[body_group()])
+    assert one.plan(make_entry())[1] == [("ai/single_subject", None)]
+
+    two = AiTagger(FakeDetector(fired("face", "breasts")), rules, root="ai", groups=[body_group()])
+    assert two.plan(make_entry())[1] == []
+
+
+def test_a_rule_can_require_one_model_and_nothing_else():
+    """`face` at 0.5 and the group count at 1: the face tag alone, no group tag."""
+    rule = AutoTagRule.model_validate(
+        {
+            "tag": "face/alone",
+            "conditions": [
+                {"field": "detect.face", "op": "gte", "value": 0.5},
+                {"field": "detect.group.body.count", "op": "eq", "value": 1},
+            ],
+        }
+    )
+    tagger = AiTagger(FakeDetector(fired("face")), [rule], root="ai", groups=[body_group()])
+
+    assert tagger.plan(make_entry())[1] == [("ai/face/alone", None)]
+
+
+def test_editing_a_group_invalidates_the_cached_block():
+    """A cached count answers the question the old group asked, not the new one."""
+    tagger = AiTagger(FakeDetector(fired("face")), [], groups=[body_group()])
+    entry = make_entry()
+    tagger.plan(entry)
+
+    assert not tagger.stale(entry)
+
+    wider = AiTagger(
+        FakeDetector(fired("face")),
+        [],
+        groups=[body_group(), DetectionGroup(name="cars", labels=["car"])],
+    )
+    assert wider.stale(entry)
+
+
+def test_the_shipped_ai_policy_carries_a_group_that_fires():
+    policy = load_policy(DEFAULT_AI_RULES_PATH)
+
+    assert policy is not None
+    assert policy.groups, "the shipped AI policy has no [[groups]] table"
+
+    block = facts(fired("cat", "dog"), groups=policy.groups)
+    assert block["group.animals.count"] == 2

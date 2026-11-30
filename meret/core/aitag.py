@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from meret.core.autotag import AutoTagRule, AutoTagger, load_rules
-from meret.core.detectors.base import DETECT_KEY, Detector, facts
+from meret.core.detectors.base import DETECT_KEY, DetectionGroup, Detector, facts, groups_signature
 from meret.core.detectors.policy import load_policy
 from meret.core.models import FileEntry, FileType
 from meret.core.repository import AbstractRepository
@@ -48,11 +48,14 @@ class AiTagger:
         only_untagged: bool = False,
         root: str = "ai",
         force: bool = False,
+        groups: Iterable[DetectionGroup] = (),
     ) -> None:
         self.detector = detector
         self.rules = AutoTagger(rules, only_untagged=only_untagged, root=root)
         self.only_untagged = only_untagged
         self.force = force
+        self.groups = list(groups)
+        self.spec = groups_signature(self.groups)
 
     @classmethod
     def from_config(
@@ -111,15 +114,17 @@ class AiTagger:
             only_untagged=only_untagged,
             root=root,
             force=force,
+            groups=policy.groups,
         )
 
     def stale(self, entry: FileEntry) -> bool:
         """True when this file has to be asked about again.
 
-        A file with no block, a block written by another model, and a file whose mtime
-        moved all need a pass. Anything else is left alone: inference is the most
-        expensive thing meret does, and re-running it over an unchanged library is
-        minutes of GPU for the answer already on disk.
+        A file with no block, a block written by another model, a block written under
+        different group definitions, and a file whose mtime moved all need a pass.
+        Anything else is left alone: inference is the most expensive thing meret does,
+        and re-running it over an unchanged library is minutes of GPU for the answer
+        already on disk.
         """
         if self.force:
             return True
@@ -128,6 +133,8 @@ class AiTagger:
         if not isinstance(stored, dict):
             return True
         if stored.get("model") != self.detector.name:
+            return True
+        if stored.get("spec") != self.spec:
             return True
         return stored.get("mtime") != metadata.get("modified_at")
 
@@ -154,6 +161,7 @@ class AiTagger:
                     answer,
                     model=self.detector.name,
                     stamp=metadata.get("modified_at"),
+                    groups=self.groups,
                 )
                 entry.metadata = metadata
                 detected = True

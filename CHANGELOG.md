@@ -7,6 +7,50 @@ Two rules: one file, one line per patch release unless the change needs explaini
 The repository has no git tags, so older entries are kept as a plain version log
 rather than as comparison links.
 
+## \[0.10.2\] — 2026-11-16
+
+### Added
+
+- **`DetectionGroup`, and four facts per group.** The rule language could already say
+  "this label fired"; a group is what lets it say "two of these three fired" without
+  spelling out every combination by hand. `detect.group.<name>.count` is how many of the
+  group's labels cleared its threshold, `.any` and `.all` are the two ends of that scale,
+  `.only` is exactly one, and `.labels` is what fired as one comma-separated string for
+  `contains`.
+- **That is the whole boolean layer, and it needed no new operator.** A rule asks
+  `detect.group.body.count gte 2`, and `eq 1`, and `eq 3` — the existing comparisons do the
+  rest, so the matcher, the tag templates, the root prefix and the dedupe are untouched.
+  One model firing and several models firing are not two code paths: they are two rules
+  that happen to be independent.
+- **The threshold belongs to the group.** A face is recognisable at 0.5 and a cropped one at
+  0.3, so one number for the whole file would force the loosest of them everywhere. A group
+  is a question about the picture ("how many of these were there"), and a rule is a
+  decision about a tag ("is it worth writing"); the two want different lines.
+- **`[[groups]]` in the rules file**, read by `load_policy` from the top level with a
+  fallback to whatever the `[detector]` table carries. A group describes the file's policy,
+  not one backend's settings.
+- The shipped policy gained an `animals` group and a rule that fires at two of three, so a
+  fresh install has a working example of the boolean layer instead of a paragraph about it.
+- Group coverage in `tests/test_aitag.py`, including the case the feature was asked for:
+  one model fires and only its tag appears, several fire and one extra tag appears on top.
+
+### Changed
+
+- **Flags are stored as `1`/`0`, not `True`/`False`.** The numeric operators reject a bool
+  as "not a number" — `_as_float` returns None for it — so `gte 1` on a real bool would never
+  match. An integer answers `eq 1` and `gte 1` both, which is what a rule wants to write.
+- Label matching inside a group is case-insensitive, so a checkpoint that calls a class
+  `Person` and a rules file that says `person` agree instead of silently counting nothing.
+
+### Fixed
+
+- **Editing a group did not invalidate the cached block.** `count` for a group of two labels
+  is a different number from `count` for a group of three, so a file detected under the old
+  definition kept answering the old question — and the symptom is "the new rule does
+  nothing", which reads as a broken rule engine. The block now carries `spec`, a one-line
+  fingerprint of the group definitions, and `stale()` compares it: editing a group is as
+  much a reason to re-run as editing the file on disk.
+
 ## \[0.10.1\] — 2026-11-16
 
 ### Added
